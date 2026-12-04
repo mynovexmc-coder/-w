@@ -3,14 +3,353 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>My Song 2</title>
+  <title>My Song 2 - Audio Player</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      min-height: 100vh;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      background: radial-gradient(circle at top left, #1e1b4b, #0f172a 50%, #020617);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      color: #f8fafc;
+      padding: 20px;
+    }
+
+    .player-card {
+      width: 100%;
+      max-width: 380px;
+      background: rgba(30, 41, 59, 0.55);
+      backdrop-filter: blur(20px);
+      -webkit-backdrop-filter: blur(20px);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      border-radius: 32px;
+      padding: 36px 28px;
+      box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.7);
+      text-align: center;
+      position: relative;
+      overflow: hidden;
+    }
+
+    /* 背景の光彩エフェクト */
+    .glow {
+      position: absolute;
+      top: -60px;
+      left: 50%;
+      transform: translateX(-50%);
+      width: 220px;
+      height: 220px;
+      background: linear-gradient(135deg, #6366f1, #ec4899);
+      filter: blur(75px);
+      opacity: 0.35;
+      z-index: 0;
+      transition: opacity 0.5s ease;
+    }
+
+    .player-card.playing .glow {
+      opacity: 0.75;
+      animation: pulseGlow 3s infinite alternate;
+    }
+
+    @keyframes pulseGlow {
+      0% { transform: translateX(-50%) scale(0.95); }
+      100% { transform: translateX(-50%) scale(1.15); }
+    }
+
+    .content {
+      position: relative;
+      z-index: 1;
+    }
+
+    /* レコード/アートワーク風アイコン */
+    .disc-wrapper {
+      width: 150px;
+      height: 150px;
+      margin: 0 auto 24px;
+      border-radius: 50%;
+      background: linear-gradient(135deg, #312e81, #831843);
+      padding: 6px;
+      box-shadow: 0 15px 35px rgba(0, 0, 0, 0.5);
+      display: flex;
+      justify-content: center;
+      align-items: center;
+    }
+
+    .disc {
+      width: 100%;
+      height: 100%;
+      border-radius: 50%;
+      background: radial-gradient(circle, #0f172a 22%, #1e293b 24%, #0f172a 48%, #1e293b 50%, #090d16 100%);
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      animation: spin 10s linear infinite;
+      animation-play-state: paused;
+    }
+
+    .player-card.playing .disc {
+      animation-play-state: running;
+    }
+
+    .disc-center {
+      width: 34px;
+      height: 34px;
+      border-radius: 50%;
+      background: linear-gradient(135deg, #818cf8, #f472b6);
+      box-shadow: inset 0 0 8px rgba(0, 0, 0, 0.6);
+    }
+
+    @keyframes spin {
+      100% { transform: rotate(360deg); }
+    }
+
+    .title {
+      font-size: 1.5rem;
+      font-weight: 700;
+      letter-spacing: 0.03em;
+      margin-bottom: 6px;
+    }
+
+    .subtitle {
+      font-size: 0.85rem;
+      color: #94a3b8;
+      margin-bottom: 28px;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+    }
+
+    /* シークバー */
+    .progress-area {
+      margin-bottom: 28px;
+    }
+
+    input[type="range"] {
+      -webkit-appearance: none;
+      width: 100%;
+      height: 6px;
+      background: rgba(255, 255, 255, 0.15);
+      border-radius: 999px;
+      outline: none;
+      cursor: pointer;
+    }
+
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      width: 16px;
+      height: 16px;
+      border-radius: 50%;
+      background: #f8fafc;
+      box-shadow: 0 0 12px rgba(236, 72, 153, 0.8);
+      cursor: pointer;
+      transition: transform 0.15s ease;
+    }
+
+    input[type="range"]::-webkit-slider-thumb:hover {
+      transform: scale(1.25);
+    }
+
+    .time-row {
+      display: flex;
+      justify-content: space-between;
+      font-size: 0.75rem;
+      color: #94a3b8;
+      margin-top: 8px;
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* コントロールボタン */
+    .controls {
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      gap: 24px;
+    }
+
+    .btn-sub {
+      background: rgba(255, 255, 255, 0.07);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      color: #cbd5e1;
+      width: 46px;
+      height: 46px;
+      border-radius: 50%;
+      cursor: pointer;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      transition: all 0.2s ease;
+    }
+
+    .btn-sub:hover {
+      background: rgba(255, 255, 255, 0.16);
+      color: #ffffff;
+      transform: translateY(-2px);
+    }
+
+    .btn-sub.active {
+      color: #f472b6;
+      border-color: rgba(244, 114, 182, 0.5);
+      background: rgba(244, 114, 182, 0.15);
+    }
+
+    .btn-play {
+      width: 74px;
+      height: 74px;
+      border-radius: 50%;
+      border: none;
+      background: linear-gradient(135deg, #6366f1, #ec4899);
+      color: #ffffff;
+      cursor: pointer;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      box-shadow: 0 12px 28px rgba(236, 72, 153, 0.45);
+      transition: transform 0.2s ease, box-shadow 0.2s ease;
+    }
+
+    .btn-play:hover {
+      transform: scale(1.06);
+      box-shadow: 0 16px 34px rgba(236, 72, 153, 0.65);
+    }
+
+    .btn-play:active {
+      transform: scale(0.96);
+    }
+
+    svg {
+      fill: currentColor;
+    }
+  </style>
 </head>
 <body>
 
-  <button onclick="document.getElementById('bgm').play()">再生</button>
-  <button onclick="document.getElementById('bgm').pause()">一時停止</button>
+  <div class="player-card" id="card">
+    <div class="glow"></div>
+    <div class="content">
+      <div class="disc-wrapper">
+        <div class="disc">
+          <div class="disc-center"></div>
+        </div>
+      </div>
 
-  <audio id="bgm" src="My Song 2.m4a"></audio>
+      <h1 class="title">My Song 2</h1>
+      <p class="subtitle" id="status">Ready to play</p>
 
+      <div class="progress-area">
+        <input type="range" id="seekBar" value="0" min="0" step="0.1">
+        <div class="time-row">
+          <span id="currentTime">0:00</span>
+          <span id="duration">0:00</span>
+        </div>
+      </div>
+
+      <div class="controls">
+        <!-- 最初から再生ボタン -->
+        <button class="btn-sub" id="restartBtn" title="最初から再生">
+          <svg width="20" height="20" viewBox="0 0 24 24">
+            <path d="M12 5V1L7 6l5 5V7c3.31 0 6 2.69 6 6s-2.69 6-6 6-6-2.69-6-6H4c0 4.42 3.58 8 8 8s8-3.58 8-8-3.58-8-8-8z"/>
+          </svg>
+        </button>
+
+        <!-- メイン再生/一時停止ボタン -->
+        <button class="btn-play" id="playBtn" title="再生 / 一時停止">
+          <svg id="playIcon" width="32" height="32" viewBox="0 0 24 24">
+            <path d="M8 5v14l11-7z"/>
+          </svg>
+          <svg id="pauseIcon" width="32" height="32" viewBox="0 0 24 24" style="display: none;">
+            <path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/>
+          </svg>
+        </button>
+
+        <!-- ループ切り替えボタン -->
+        <button class="btn-sub" id="loopBtn" title="ループ再生">
+          <svg width="20" height="20" viewBox="0 0 24 24">
+            <path d="M7 7h10v3l4-4-4-4v3H5v6h2V7zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2v4z"/>
+          </svg>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <audio id="bgm" src="My Song 2.m4a" preload="metadata"></audio>
+
+  <script>
+    const audio = document.getElementById('bgm');
+    const card = document.getElementById('card');
+    const playBtn = document.getElementById('playBtn');
+    const playIcon = document.getElementById('playIcon');
+    const pauseIcon = document.getElementById('pauseIcon');
+    const restartBtn = document.getElementById('restartBtn');
+    const loopBtn = document.getElementById('loopBtn');
+    const seekBar = document.getElementById('seekBar');
+    const currentTimeEl = document.getElementById('currentTime');
+    const durationEl = document.getElementById('duration');
+    const statusEl = document.getElementById('status');
+
+    function formatTime(sec) {
+      if (isNaN(sec)) return '0:00';
+      const m = Math.floor(sec / 60);
+      const s = Math.floor(sec % 60);
+      return `${m}:${s < 10 ? '0' : ''}${s}`;
+    }
+
+    audio.addEventListener('loadedmetadata', () => {
+      seekBar.max = audio.duration;
+      durationEl.textContent = formatTime(audio.duration);
+    });
+
+    playBtn.addEventListener('click', () => {
+      if (audio.paused) {
+        audio.play();
+      } else {
+        audio.pause();
+      }
+    });
+
+    audio.addEventListener('play', () => {
+      card.classList.add('playing');
+      playIcon.style.display = 'none';
+      pauseIcon.style.display = 'block';
+      statusEl.textContent = 'Now Playing';
+    });
+
+    audio.addEventListener('pause', () => {
+      card.classList.remove('playing');
+      playIcon.style.display = 'block';
+      pauseIcon.style.display = 'none';
+      statusEl.textContent = 'Paused';
+    });
+
+    audio.addEventListener('ended', () => {
+      card.classList.remove('playing');
+      playIcon.style.display = 'block';
+      pauseIcon.style.display = 'none';
+      statusEl.textContent = 'Finished';
+    });
+
+    audio.addEventListener('timeupdate', () => {
+      seekBar.value = audio.currentTime;
+      currentTimeEl.textContent = formatTime(audio.currentTime);
+    });
+
+    seekBar.addEventListener('input', () => {
+      audio.currentTime = seekBar.value;
+    });
+
+    restartBtn.addEventListener('click', () => {
+      audio.currentTime = 0;
+      audio.play();
+    });
+
+    loopBtn.addEventListener('click', () => {
+      audio.loop = !audio.loop;
+      loopBtn.classList.toggle('active', audio.loop);
+    });
+  </script>
 </body>
 </html>
