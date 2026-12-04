@@ -1,9 +1,12 @@
+# My Song 2 3D & シェーダーオーディオプレイヤー
+
 <!DOCTYPE html>
 <html lang="ja">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>My Song 2 - Audio Player</title>
+  <title>My Song 2 - 3D & Shader Audio Player</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
   <style>
     * {
       box-sizing: border-box;
@@ -16,127 +19,165 @@
       display: flex;
       justify-content: center;
       align-items: center;
-      background: radial-gradient(circle at top left, #1e1b4b, #0f172a 50%, #020617);
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: #02040a;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
       color: #f8fafc;
+      overflow: hidden;
+      perspective: 1400px;
       padding: 20px;
     }
 
-    .player-card {
-      width: 100%;
-      max-width: 380px;
-      background: rgba(30, 41, 59, 0.55);
-      backdrop-filter: blur(20px);
-      -webkit-backdrop-filter: blur(20px);
-      border: 1px solid rgba(255, 255, 255, 0.12);
-      border-radius: 32px;
-      padding: 36px 28px;
-      box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.7);
-      text-align: center;
-      position: relative;
-      overflow: hidden;
-    }
-
-    /* 背景の光彩エフェクト */
-    .glow {
-      position: absolute;
-      top: -60px;
-      left: 50%;
-      transform: translateX(-50%);
-      width: 220px;
-      height: 220px;
-      background: linear-gradient(135deg, #6366f1, #ec4899);
-      filter: blur(75px);
-      opacity: 0.35;
-      z-index: 0;
-      transition: opacity 0.5s ease;
-    }
-
-    .player-card.playing .glow {
-      opacity: 0.75;
-      animation: pulseGlow 3s infinite alternate;
-    }
-
-    @keyframes pulseGlow {
-      0% { transform: translateX(-50%) scale(0.95); }
-      100% { transform: translateX(-50%) scale(1.15); }
-    }
-
-    .content {
-      position: relative;
-      z-index: 1;
-    }
-
-    /* レコード/アートワーク風アイコン */
-    .disc-wrapper {
-      width: 150px;
-      height: 150px;
-      margin: 0 auto 24px;
-      border-radius: 50%;
-      background: linear-gradient(135deg, #312e81, #831843);
-      padding: 6px;
-      box-shadow: 0 15px 35px rgba(0, 0, 0, 0.5);
-      display: flex;
-      justify-content: center;
-      align-items: center;
-    }
-
-    .disc {
+    /* 背景の3D・シェーダー用フルスクリーンCanvas */
+    #scene3d {
+      position: fixed;
+      inset: 0;
       width: 100%;
       height: 100%;
-      border-radius: 50%;
-      background: radial-gradient(circle, #0f172a 22%, #1e293b 24%, #0f172a 48%, #1e293b 50%, #090d16 100%);
-      display: flex;
-      justify-content: center;
-      align-items: center;
-      animation: spin 10s linear infinite;
-      animation-play-state: paused;
+      z-index: 0;
+      display: block;
     }
 
-    .player-card.playing .disc {
-      animation-play-state: running;
+    /* ガラス＆深い影のプレイヤーUIカード */
+    .player-card {
+      position: relative;
+      z-index: 1;
+      width: 100%;
+      max-width: 400px;
+      background: linear-gradient(145deg, rgba(15, 23, 42, 0.45), rgba(2, 6, 23, 0.72));
+      backdrop-filter: blur(22px);
+      -webkit-backdrop-filter: blur(22px);
+      border-radius: 36px;
+      padding: 28px 30px 32px;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      box-shadow:
+        0 35px 70px -15px rgba(0, 0, 0, 0.95),
+        0 0 50px rgba(99, 102, 241, 0.15),
+        inset 0 1px 1px rgba(255, 255, 255, 0.25),
+        inset 0 -15px 30px rgba(0, 0, 0, 0.6);
+      text-align: center;
+      transform-style: preserve-3d;
+      transition: transform 0.15s ease-out, box-shadow 0.4s ease;
     }
 
-    .disc-center {
-      width: 34px;
-      height: 34px;
-      border-radius: 50%;
-      background: linear-gradient(135deg, #818cf8, #f472b6);
-      box-shadow: inset 0 0 8px rgba(0, 0, 0, 0.6);
+    body.is-playing .player-card {
+      box-shadow:
+        0 40px 85px -15px rgba(0, 0, 0, 0.98),
+        0 0 60px rgba(236, 72, 153, 0.28),
+        inset 0 1px 2px rgba(255, 255, 255, 0.35),
+        inset 0 -15px 30px rgba(0, 0, 0, 0.7);
     }
 
-    @keyframes spin {
-      100% { transform: rotate(360deg); }
+    /* 中央の3Dオブジェクトが透けて見えるウィンドウ領域 */
+    .stage-3d-window {
+      width: 220px;
+      height: 210px;
+      margin: 0 auto 12px;
+      position: relative;
+      pointer-events: none;
     }
 
+    .drag-hint {
+      position: absolute;
+      bottom: 4px;
+      left: 50%;
+      transform: translateX(-50%);
+      font-size: 0.65rem;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: rgba(148, 163, 184, 0.55);
+      white-space: nowrap;
+    }
+
+    /* タイトル＆ステータス */
     .title {
-      font-size: 1.5rem;
-      font-weight: 700;
+      font-size: 1.65rem;
+      font-weight: 800;
       letter-spacing: 0.03em;
+      background: linear-gradient(90deg, #ffffff, #cbd5e1, #ffffff);
+      background-size: 200% auto;
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      text-shadow: 0 10px 25px rgba(0, 0, 0, 0.8);
       margin-bottom: 6px;
     }
 
-    .subtitle {
-      font-size: 0.85rem;
-      color: #94a3b8;
-      margin-bottom: 28px;
-      letter-spacing: 0.08em;
-      text-transform: uppercase;
+    body.is-playing .title {
+      animation: shimmerText 3.5s linear infinite;
     }
 
-    /* シークバー */
+    @keyframes shimmerText {
+      to { background-position: 200% center; }
+    }
+
+    .status-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 12px;
+      border-radius: 999px;
+      background: rgba(2, 6, 23, 0.6);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.7);
+      font-size: 0.72rem;
+      font-weight: 600;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: #94a3b8;
+      margin-bottom: 22px;
+      transition: all 0.3s ease;
+    }
+
+    body.is-playing .status-pill {
+      color: #f472b6;
+      border-color: rgba(244, 114, 182, 0.45);
+      background: rgba(244, 114, 182, 0.12);
+    }
+
+    .status-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: #64748b;
+    }
+
+    body.is-playing .status-dot {
+      background: #f472b6;
+      box-shadow: 0 0 10px #f472b6;
+      animation: blink 1s infinite alternate;
+    }
+
+    @keyframes blink {
+      from { opacity: 0.4; transform: scale(0.8); }
+      to { opacity: 1; transform: scale(1.3); }
+    }
+
+    /* カスタムプログレスバー */
     .progress-area {
-      margin-bottom: 28px;
+      margin-bottom: 26px;
+    }
+
+    .seek-wrapper {
+      position: relative;
+      width: 100%;
+      height: 20px;
+      display: flex;
+      align-items: center;
     }
 
     input[type="range"] {
       -webkit-appearance: none;
       width: 100%;
       height: 6px;
-      background: rgba(255, 255, 255, 0.15);
       border-radius: 999px;
+      background: linear-gradient(90deg, #ec4899 0%, #6366f1 var(--progress, 0%), rgba(255, 255, 255, 0.12) var(--progress, 0%));
+      box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.8);
       outline: none;
       cursor: pointer;
+      transition: height 0.15s ease;
+    }
+
+    input[type="range"]:hover {
+      height: 8px;
     }
 
     input[type="range"]::-webkit-slider-thumb {
@@ -144,62 +185,95 @@
       width: 16px;
       height: 16px;
       border-radius: 50%;
-      background: #f8fafc;
-      box-shadow: 0 0 12px rgba(236, 72, 153, 0.8);
+      background: #ffffff;
+      box-shadow: 0 0 14px rgba(236, 72, 153, 0.95), 0 4px 8px rgba(0, 0, 0, 0.8);
       cursor: pointer;
-      transition: transform 0.15s ease;
+      transition: transform 0.2s cubic-bezier(0.34, 1.56, 0.64, 1);
     }
 
     input[type="range"]::-webkit-slider-thumb:hover {
-      transform: scale(1.25);
+      transform: scale(1.3);
     }
 
     .time-row {
       display: flex;
       justify-content: space-between;
-      font-size: 0.75rem;
+      font-size: 0.78rem;
       color: #94a3b8;
-      margin-top: 8px;
+      margin-top: 6px;
       font-variant-numeric: tabular-nums;
     }
 
-    /* コントロールボタン */
+    /* コントロールボタン群 */
     .controls {
       display: flex;
       justify-content: center;
       align-items: center;
-      gap: 24px;
+      gap: 20px;
     }
 
     .btn-sub {
-      background: rgba(255, 255, 255, 0.07);
-      border: 1px solid rgba(255, 255, 255, 0.1);
-      color: #cbd5e1;
-      width: 46px;
-      height: 46px;
+      width: 48px;
+      height: 48px;
       border-radius: 50%;
+      background: rgba(15, 23, 42, 0.75);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      box-shadow: 0 8px 20px rgba(0, 0, 0, 0.7), inset 0 1px 1px rgba(255, 255, 255, 0.15);
+      color: #cbd5e1;
       cursor: pointer;
       display: flex;
       justify-content: center;
       align-items: center;
-      transition: all 0.2s ease;
+      transition: all 0.25s cubic-bezier(0.34, 1.56, 0.64, 1);
     }
 
     .btn-sub:hover {
-      background: rgba(255, 255, 255, 0.16);
+      background: rgba(30, 41, 59, 0.9);
       color: #ffffff;
-      transform: translateY(-2px);
+      transform: translateY(-3px) scale(1.06);
+    }
+
+    .btn-sub:active {
+      transform: scale(0.92);
     }
 
     .btn-sub.active {
-      color: #f472b6;
-      border-color: rgba(244, 114, 182, 0.5);
-      background: rgba(244, 114, 182, 0.15);
+      color: #38bdf8;
+      border-color: rgba(56, 189, 248, 0.55);
+      background: rgba(56, 189, 248, 0.16);
+      box-shadow: 0 0 20px rgba(56, 189, 248, 0.35), 0 8px 20px rgba(0, 0, 0, 0.7);
+    }
+
+    .play-wrapper {
+      position: relative;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+    }
+
+    .pulse-ring {
+      position: absolute;
+      width: 78px;
+      height: 78px;
+      border-radius: 50%;
+      border: 2px solid rgba(236, 72, 153, 0.6);
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    body.is-playing .pulse-ring {
+      animation: ripple 2s infinite cubic-bezier(0.2, 0.8, 0.4, 1);
+    }
+
+    @keyframes ripple {
+      0% { transform: scale(1); opacity: 0.75; }
+      100% { transform: scale(1.55); opacity: 0; }
     }
 
     .btn-play {
-      width: 74px;
-      height: 74px;
+      position: relative;
+      width: 78px;
+      height: 78px;
       border-radius: 50%;
       border: none;
       background: linear-gradient(135deg, #6366f1, #ec4899);
@@ -208,17 +282,23 @@
       display: flex;
       justify-content: center;
       align-items: center;
-      box-shadow: 0 12px 28px rgba(236, 72, 153, 0.45);
-      transition: transform 0.2s ease, box-shadow 0.2s ease;
+      box-shadow:
+        0 18px 36px rgba(0, 0, 0, 0.85),
+        0 8px 28px rgba(236, 72, 153, 0.55),
+        inset 0 2px 4px rgba(255, 255, 255, 0.45);
+      transition: transform 0.25s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.25s ease;
     }
 
     .btn-play:hover {
-      transform: scale(1.06);
-      box-shadow: 0 16px 34px rgba(236, 72, 153, 0.65);
+      transform: scale(1.08);
+      box-shadow:
+        0 22px 44px rgba(0, 0, 0, 0.9),
+        0 10px 36px rgba(236, 72, 153, 0.75),
+        inset 0 2px 4px rgba(255, 255, 255, 0.55);
     }
 
     .btn-play:active {
-      transform: scale(0.96);
+      transform: scale(0.94);
     }
 
     svg {
@@ -228,51 +308,54 @@
 </head>
 <body>
 
+  <!-- 3D & カスタムシェーダーキャンバス -->
+  <canvas id="scene3d"></canvas>
+
   <div class="player-card" id="card">
-    <div class="glow"></div>
-    <div class="content">
-      <div class="disc-wrapper">
-        <div class="disc">
-          <div class="disc-center"></div>
-        </div>
+    <div class="stage-3d-window">
+      <span class="drag-hint">Drag 3D Space</span>
+    </div>
+
+    <h1 class="title">My Song 2</h1>
+    <div class="status-pill">
+      <span class="status-dot"></span>
+      <span id="statusText">Ready to Play</span>
+    </div>
+
+    <div class="progress-area">
+      <div class="seek-wrapper">
+        <input type="range" id="seekBar" value="0" min="0" step="0.05">
       </div>
-
-      <h1 class="title">My Song 2</h1>
-      <p class="subtitle" id="status">Ready to play</p>
-
-      <div class="progress-area">
-        <input type="range" id="seekBar" value="0" min="0" step="0.1">
-        <div class="time-row">
-          <span id="currentTime">0:00</span>
-          <span id="duration">0:00</span>
-        </div>
+      <div class="time-row">
+        <span id="currentTime">0:00</span>
+        <span id="duration">0:00</span>
       </div>
+    </div>
 
-      <div class="controls">
-        <!-- 最初から再生ボタン -->
-        <button class="btn-sub" id="restartBtn" title="最初から再生">
-          <svg width="20" height="20" viewBox="0 0 24 24">
-            <path d="M12 5V1L7 6l5 5V7c3.31 0 6 2.69 6 6s-2.69 6-6 6-6-2.69-6-6H4c0 4.42 3.58 8 8 8s8-3.58 8-8-3.58-8-8-8z"/>
-          </svg>
-        </button>
+    <div class="controls">
+      <button class="btn-sub" id="restartBtn" title="最初から再生">
+        <svg width="20" height="20" viewBox="0 0 24 24">
+          <path d="M12 5V1L7 6l5 5V7c3.31 0 6 2.69 6 6s-2.69 6-6 6-6-2.69-6-6H4c0 4.42 3.58 8 8 8s8-3.58 8-8-3.58-8-8-8z"/>
+        </svg>
+      </button>
 
-        <!-- メイン再生/一時停止ボタン -->
+      <div class="play-wrapper">
+        <div class="pulse-ring"></div>
         <button class="btn-play" id="playBtn" title="再生 / 一時停止">
-          <svg id="playIcon" width="32" height="32" viewBox="0 0 24 24">
+          <svg id="playIcon" width="34" height="34" viewBox="0 0 24 24" style="margin-left: 3px;">
             <path d="M8 5v14l11-7z"/>
           </svg>
-          <svg id="pauseIcon" width="32" height="32" viewBox="0 0 24 24" style="display: none;">
+          <svg id="pauseIcon" width="34" height="34" viewBox="0 0 24 24" style="display: none;">
             <path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/>
           </svg>
         </button>
-
-        <!-- ループ切り替えボタン -->
-        <button class="btn-sub" id="loopBtn" title="ループ再生">
-          <svg width="20" height="20" viewBox="0 0 24 24">
-            <path d="M7 7h10v3l4-4-4-4v3H5v6h2V7zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2v4z"/>
-          </svg>
-        </button>
       </div>
+
+      <button class="btn-sub" id="loopBtn" title="ループ再生">
+        <svg width="20" height="20" viewBox="0 0 24 24">
+          <path d="M7 7h10v3l4-4-4-4v3H5v6h2V7zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2v4z"/>
+        </svg>
+      </button>
     </div>
   </div>
 
@@ -289,13 +372,362 @@
     const seekBar = document.getElementById('seekBar');
     const currentTimeEl = document.getElementById('currentTime');
     const durationEl = document.getElementById('duration');
-    const statusEl = document.getElementById('status');
+    const statusText = document.getElementById('statusText');
 
+    // ==========================================
+    // 1. Web Audio API (音声解析)
+    // ==========================================
+    let audioCtx, analyser, source, dataArray;
+    let isAudioInit = false;
+
+    function initAudioAnalyser() {
+      if (isAudioInit) return;
+      const AudioContext = window.AudioContext || window.webkitAudioContext;
+      audioCtx = new AudioContext();
+      analyser = audioCtx.createAnalyser();
+      analyser.fftSize = 128;
+      source = audioCtx.createMediaElementSource(audio);
+      source.connect(analyser);
+      analyser.connect(audioCtx.destination);
+      dataArray = new Uint8Array(analyser.frequencyBinCount);
+      isAudioInit = true;
+    }
+
+    // ==========================================
+    // 2. Three.js + カスタムGLSL陰影シェーダー
+    // ==========================================
+    let scene, camera, renderer, shadowShaderMaterial;
+    let centerGroup, coreSphere, vinylDisc, eqBars = [];
+    let isDragging = false;
+    let prevMouse = { x: 0, y: 0 };
+    let targetRotation = { x: 0.35, y: 0 };
+
+    function init3DScene() {
+      const canvas = document.getElementById('scene3d');
+      renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false });
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+      renderer.setSize(window.innerWidth, window.innerHeight);
+      renderer.shadowMap.enabled = true;
+      renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+      scene = new THREE.Scene();
+
+      // --- 背景の深い影と光のGLSLカスタムシェーダー ---
+      const vertexShader = `
+        varying vec2 vUv;
+        void main() {
+          vUv = uv;
+          gl_Position = vec4(position, 1.0);
+        }
+      `;
+
+      const fragmentShader = `
+        uniform float uTime;
+        uniform float uBass;
+        uniform vec2 uResolution;
+        uniform vec2 uMouse;
+        varying vec2 vUv;
+
+        // 滑らかなノイズ関数で影と光のうねりを生成
+        float hash(vec2 p) {
+          return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
+        }
+
+        float noise(vec2 p) {
+          vec2 i = floor(p);
+          vec2 f = fract(p);
+          vec2 u = f * f * (3.0 - 2.0 * f);
+          return mix(
+            mix(hash(i + vec2(0.0, 0.0)), hash(i + vec2(1.0, 0.0)), u.x),
+            mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), u.x),
+            u.y
+          );
+        }
+
+        float fbm(vec2 p) {
+          float v = 0.0;
+          float a = 0.5;
+          mat2 rot = mat2(cos(0.5), sin(0.5), -sin(0.5), cos(0.5));
+          for (int i = 0; i < 5; i++) {
+            v += a * noise(p);
+            p = rot * p * 2.05 + vec2(1.7, 9.2);
+            a *= 0.5;
+          }
+          return v;
+        }
+
+        void main() {
+          vec2 st = (gl_FragCoord.xy - 0.5 * uResolution.xy) / min(uResolution.x, uResolution.y);
+          vec2 mouseOffset = (uMouse - 0.5) * 0.4;
+
+          float t = uTime * 0.28;
+          vec2 q = vec2(fbm(st * 2.2 + t), fbm(st * 2.2 + vec2(5.2, 1.3) - t * 0.8));
+          vec2 r = vec2(
+            fbm(st * 2.5 + 3.5 * q + vec2(1.7, 9.2) + 0.15 * uTime + mouseOffset),
+            fbm(st * 2.5 + 3.5 * q + vec2(8.3, 2.8) - 0.12 * uTime)
+          );
+
+          float f = fbm(st * 2.0 + r * (1.8 + uBass * 0.9));
+
+          // 深い漆黒の影ベースに、輪郭だけネオンの陰影が浮かび上がる
+          vec3 deepShadow = vec3(0.01, 0.015, 0.03);
+          vec3 midShadow  = vec3(0.06, 0.08, 0.18);
+          vec3 rimIndigo  = vec3(0.32, 0.30, 0.85);
+          vec3 rimMagenta = vec3(0.88, 0.22, 0.55);
+
+          float shadowMask = smoothstep(0.25, 0.85, f);
+          float edgeGlow = smoothstep(0.45, 0.52, f) - smoothstep(0.52, 0.68, f);
+
+          vec3 color = mix(deepShadow, midShadow, shadowMask * 0.6);
+          vec3 glowColor = mix(rimIndigo, rimMagenta, r.x);
+          color += glowColor * edgeGlow * (0.65 + uBass * 1.4);
+
+          // 周辺減光（ビネットの深い影）
+          float dist = length(st);
+          color *= smoothstep(1.35, 0.25, dist);
+
+          gl_FragColor = vec4(color, 1.0);
+        }
+      `;
+
+      shadowShaderMaterial = new THREE.ShaderMaterial({
+        uniforms: {
+          uTime: { value: 0 },
+          uBass: { value: 0 },
+          uResolution: { value: new THREE.Vector2(window.innerWidth, window.innerHeight) },
+          uMouse: { value: new THREE.Vector2(0.5, 0.5) }
+        },
+        vertexShader,
+        fragmentShader,
+        depthWrite: false
+      });
+
+      const bgPlane = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), shadowShaderMaterial);
+      bgPlane.frustumCulled = false;
+      bgPlane.renderOrder = -1;
+      scene.add(bgPlane);
+
+      // --- 3D空間のカメラ設定 ---
+      camera = new THREE.PerspectiveCamera(42, window.innerWidth / window.innerHeight, 0.1, 100);
+      camera.position.set(0, 0.65, 5.2);
+
+      // --- 陰影を作る3Dライティング ---
+      const ambientLight = new THREE.AmbientLight(0x1e293b, 0.7);
+      scene.add(ambientLight);
+
+      const spotLight = new THREE.SpotLight(0xf472b6, 2.8);
+      spotLight.position.set(3.5, 5.5, 4.0);
+      spotLight.castShadow = true;
+      spotLight.shadow.mapSize.width = 1024;
+      spotLight.shadow.mapSize.height = 1024;
+      scene.add(spotLight);
+
+      const rimLight = new THREE.PointLight(0x38bdf8, 2.2, 15);
+      rimLight.position.set(-4.0, -2.0, 2.5);
+      scene.add(rimLight);
+
+      // --- 中央の3Dオーディオオブジェクト群 ---
+      centerGroup = new THREE.Group();
+      // カード上部のウィンドウ位置に合わせて少し上へ配置
+      centerGroup.position.set(0, 1.08, 0);
+      scene.add(centerGroup);
+
+      // 1. 影を落とす立体レコードディスク
+      const discGeo = new THREE.CylinderGeometry(1.05, 1.05, 0.05, 64);
+      const discMat = new THREE.MeshStandardMaterial({
+        color: 0x090d16,
+        metalness: 0.85,
+        roughness: 0.22
+      });
+      vinylDisc = new THREE.Mesh(discGeo, discMat);
+      vinylDisc.castShadow = true;
+      vinylDisc.receiveShadow = true;
+      centerGroup.add(vinylDisc);
+
+      // レコードの溝を表現するメタリックリング
+      for (let r = 0.45; r <= 0.92; r += 0.15) {
+        const ringGeo = new THREE.TorusGeometry(r, 0.008, 12, 64);
+        const ringMat = new THREE.MeshStandardMaterial({
+          color: 0x6366f1,
+          metalness: 0.9,
+          roughness: 0.15,
+          emissive: 0x1e1b4b,
+          emissiveIntensity: 0.5
+        });
+        const ring = new THREE.Mesh(ringGeo, ringMat);
+        ring.rotation.x = Math.PI / 2;
+        ring.position.y = 0.03;
+        vinylDisc.add(ring);
+      }
+
+      // 2. 中央で脈動する3Dエネルギーコア球体
+      const coreGeo = new THREE.IcosahedronGeometry(0.32, 3);
+      const coreMat = new THREE.MeshStandardMaterial({
+        color: 0xec4899,
+        emissive: 0x831843,
+        emissiveIntensity: 0.8,
+        metalness: 0.4,
+        roughness: 0.15
+      });
+      coreSphere = new THREE.Mesh(coreGeo, coreMat);
+      coreSphere.position.y = 0.12;
+      coreSphere.castShadow = true;
+      centerGroup.add(coreSphere);
+
+      // 3. 外周を取り囲む40本の立体3Dイコライザーバー
+      const barCount = 40;
+      const barGeo = new THREE.BoxGeometry(0.045, 1, 0.045);
+      for (let i = 0; i < barCount; i++) {
+        const angle = (i / barCount) * Math.PI * 2;
+        const radius = 1.24;
+        const hue = 0.68 + (i / barCount) * 0.25;
+        const color = new THREE.Color().setHSL(hue % 1, 0.85, 0.6);
+
+        const barMat = new THREE.MeshStandardMaterial({
+          color: color,
+          emissive: color,
+          emissiveIntensity: 0.45,
+          metalness: 0.6,
+          roughness: 0.2
+        });
+
+        const bar = new THREE.Mesh(barGeo, barMat);
+        bar.position.set(Math.cos(angle) * radius, 0, Math.sin(angle) * radius);
+        bar.lookAt(0, 0, 0);
+        bar.castShadow = true;
+        bar.receiveShadow = true;
+        bar.scale.y = 0.12;
+        centerGroup.add(bar);
+        eqBars.push(bar);
+      }
+
+      centerGroup.rotation.x = targetRotation.x;
+    }
+
+    // ==========================================
+    // 3. マウス＆タッチでの3D空間ドラッグ回転
+    // ==========================================
+    function onPointerDown(clientX, clientY) {
+      isDragging = true;
+      prevMouse = { x: clientX, y: clientY };
+    }
+
+    function onPointerMove(clientX, clientY) {
+      // シェーダーの光源位置更新
+      if (shadowShaderMaterial) {
+        shadowShaderMaterial.uniforms.uMouse.value.set(
+          clientX / window.innerWidth,
+          1.0 - clientY / window.innerHeight
+        );
+      }
+
+      // カードの微細な3Dチルト
+      const xAxis = (window.innerWidth / 2 - clientX) / 35;
+      const yAxis = (window.innerHeight / 2 - clientY) / 35;
+      card.style.transform = `rotateY(${-xAxis}deg) rotateX(${yAxis}deg)`;
+
+      // ドラッグ中は3Dレコードの角度を自由操作
+      if (isDragging) {
+        const deltaX = clientX - prevMouse.x;
+        const deltaY = clientY - prevMouse.y;
+        targetRotation.y += deltaX * 0.01;
+        targetRotation.x = Math.max(-0.6, Math.min(1.2, targetRotation.x + deltaY * 0.01));
+        prevMouse = { x: clientX, y: clientY };
+      }
+    }
+
+    function onPointerUp() {
+      isDragging = false;
+    }
+
+    window.addEventListener('mousedown', (e) => {
+      if (e.target.closest('button') || e.target.closest('input')) return;
+      onPointerDown(e.clientX, e.clientY);
+    });
+    window.addEventListener('mousemove', (e) => onPointerMove(e.clientX, e.clientY));
+    window.addEventListener('mouseup', onPointerUp);
+
+    window.addEventListener('touchstart', (e) => {
+      if (e.target.closest('button') || e.target.closest('input')) return;
+      if (e.touches.length > 0) onPointerDown(e.touches[0].clientX, e.touches[0].clientY);
+    }, { passive: true });
+    window.addEventListener('touchmove', (e) => {
+      if (e.touches.length > 0) onPointerMove(e.touches[0].clientX, e.touches[0].clientY);
+    }, { passive: true });
+    window.addEventListener('touchend', onPointerUp);
+
+    window.addEventListener('resize', () => {
+      if (!renderer || !camera) return;
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+      shadowShaderMaterial.uniforms.uResolution.value.set(window.innerWidth, window.innerHeight);
+    });
+
+    // ==========================================
+    // 4. メインアニメーションループ
+    // ==========================================
+    const clock = new THREE.Clock();
+
+    function animate() {
+      requestAnimationFrame(animate);
+      const elapsedTime = clock.getElapsedTime();
+
+      let bassNorm = 0;
+      if (analyser && !audio.paused) {
+        analyser.getByteFrequencyData(dataArray);
+        const bassAvg = (dataArray[1] + dataArray[2] + dataArray[3]) / 3;
+        bassNorm = bassAvg / 255;
+      }
+
+      // シェーダー時間と低音エネルギー更新
+      shadowShaderMaterial.uniforms.uTime.value = elapsedTime;
+      shadowShaderMaterial.uniforms.uBass.value += (bassNorm - shadowShaderMaterial.uniforms.uBass.value) * 0.15;
+
+      // 3Dグループの滑らかな角度追従＆浮遊
+      centerGroup.rotation.x += (targetRotation.x - centerGroup.rotation.x) * 0.08;
+      centerGroup.rotation.y += (targetRotation.y - centerGroup.rotation.y) * 0.08;
+      centerGroup.position.y = 1.08 + Math.sin(elapsedTime * 1.8) * 0.04;
+
+      // 再生中はレコードとコアが回転・脈動
+      if (!audio.paused) {
+        vinylDisc.rotation.y -= 0.025;
+        coreSphere.rotation.y += 0.03;
+        coreSphere.rotation.z += 0.02;
+        const pulseScale = 1.0 + bassNorm * 0.35;
+        coreSphere.scale.set(pulseScale, pulseScale, pulseScale);
+      } else {
+        coreSphere.scale.lerp(new THREE.Vector3(1, 1, 1), 0.1);
+      }
+
+      // 3Dイコライザーバーの高さ更新
+      for (let i = 0; i < eqBars.length; i++) {
+        const val = (dataArray && !audio.paused) ? dataArray[i % 40] / 255 : 0.05 + Math.sin(elapsedTime * 2 + i * 0.3) * 0.03;
+        const targetHeight = Math.max(0.08, val * 0.95);
+        eqBars[i].scale.y += (targetHeight - eqBars[i].scale.y) * 0.22;
+      }
+
+      renderer.render(scene, camera);
+    }
+
+    window.onload = function () {
+      init3DScene();
+      animate();
+    };
+
+    // ==========================================
+    // 5. オーディオプレイヤーUI制御
+    // ==========================================
     function formatTime(sec) {
       if (isNaN(sec)) return '0:00';
       const m = Math.floor(sec / 60);
       const s = Math.floor(sec % 60);
       return `${m}:${s < 10 ? '0' : ''}${s}`;
+    }
+
+    function updateSeekFill() {
+      const percent = audio.duration ? (audio.currentTime / audio.duration) * 100 : 0;
+      seekBar.style.setProperty('--progress', `${percent}%`);
     }
 
     audio.addEventListener('loadedmetadata', () => {
@@ -304,6 +736,10 @@
     });
 
     playBtn.addEventListener('click', () => {
+      initAudioAnalyser();
+      if (audioCtx && audioCtx.state === 'suspended') {
+        audioCtx.resume();
+      }
       if (audio.paused) {
         audio.play();
       } else {
@@ -312,36 +748,39 @@
     });
 
     audio.addEventListener('play', () => {
-      card.classList.add('playing');
+      document.body.classList.add('is-playing');
       playIcon.style.display = 'none';
       pauseIcon.style.display = 'block';
-      statusEl.textContent = 'Now Playing';
+      statusText.textContent = 'Now Playing';
     });
 
     audio.addEventListener('pause', () => {
-      card.classList.remove('playing');
+      document.body.classList.remove('is-playing');
       playIcon.style.display = 'block';
       pauseIcon.style.display = 'none';
-      statusEl.textContent = 'Paused';
+      statusText.textContent = 'Paused';
     });
 
     audio.addEventListener('ended', () => {
-      card.classList.remove('playing');
+      document.body.classList.remove('is-playing');
       playIcon.style.display = 'block';
       pauseIcon.style.display = 'none';
-      statusEl.textContent = 'Finished';
+      statusText.textContent = 'Finished';
     });
 
     audio.addEventListener('timeupdate', () => {
       seekBar.value = audio.currentTime;
       currentTimeEl.textContent = formatTime(audio.currentTime);
+      updateSeekFill();
     });
 
     seekBar.addEventListener('input', () => {
       audio.currentTime = seekBar.value;
+      updateSeekFill();
     });
 
     restartBtn.addEventListener('click', () => {
+      initAudioAnalyser();
       audio.currentTime = 0;
       audio.play();
     });
@@ -353,3 +792,5 @@
   </script>
 </body>
 </html>
+
+
