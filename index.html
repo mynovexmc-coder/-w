@@ -1,11 +1,11 @@
-# My Song 2 3D & シェーダーオーディオプレイヤー
+# My Song 2 3D & 液体シェーダーオーディオプレイヤー
 
 <!DOCTYPE html>
 <html lang="ja">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>My Song 2 - 3D & Shader Audio Player</title>
+  <title>My Song 2 - 3D & Liquid Shader Audio Player</title>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
   <style>
     * {
@@ -35,35 +35,36 @@
       height: 100%;
       z-index: 0;
       display: block;
+      transition: filter 0.08s ease-out;
     }
 
-    /* ガラス＆深い影のプレイヤーUIカード */
+    /* 音に合わせて振動・ぼかしが変化するガラス＆影カード */
     .player-card {
       position: relative;
       z-index: 1;
       width: 100%;
       max-width: 400px;
-      background: linear-gradient(145deg, rgba(15, 23, 42, 0.45), rgba(2, 6, 23, 0.72));
-      backdrop-filter: blur(22px);
-      -webkit-backdrop-filter: blur(22px);
+      background: linear-gradient(145deg, rgba(15, 23, 42, 0.42), rgba(2, 6, 23, 0.72));
+      backdrop-filter: blur(var(--card-blur, 22px));
+      -webkit-backdrop-filter: blur(var(--card-blur, 22px));
       border-radius: 36px;
       padding: 28px 30px 32px;
-      border: 1px solid rgba(255, 255, 255, 0.12);
+      border: 1px solid rgba(255, 255, 255, 0.14);
       box-shadow:
         0 35px 70px -15px rgba(0, 0, 0, 0.95),
-        0 0 50px rgba(99, 102, 241, 0.15),
+        0 0 50px rgba(99, 102, 241, 0.18),
         inset 0 1px 1px rgba(255, 255, 255, 0.25),
         inset 0 -15px 30px rgba(0, 0, 0, 0.6);
       text-align: center;
       transform-style: preserve-3d;
-      transition: transform 0.15s ease-out, box-shadow 0.4s ease;
+      will-change: transform, backdrop-filter, box-shadow;
     }
 
     body.is-playing .player-card {
       box-shadow:
         0 40px 85px -15px rgba(0, 0, 0, 0.98),
-        0 0 60px rgba(236, 72, 153, 0.28),
-        inset 0 1px 2px rgba(255, 255, 255, 0.35),
+        0 0 var(--glow-spread, 65px) rgba(236, 72, 153, 0.35),
+        inset 0 1px 2px rgba(255, 255, 255, 0.38),
         inset 0 -15px 30px rgba(0, 0, 0, 0.7);
     }
 
@@ -99,6 +100,7 @@
       -webkit-text-fill-color: transparent;
       text-shadow: 0 10px 25px rgba(0, 0, 0, 0.8);
       margin-bottom: 6px;
+      will-change: transform;
     }
 
     body.is-playing .title {
@@ -308,7 +310,7 @@
 </head>
 <body>
 
-  <!-- 3D & カスタムシェーダーキャンバス -->
+  <!-- 3D & 液体シェーダーキャンバス -->
   <canvas id="scene3d"></canvas>
 
   <div class="player-card" id="card">
@@ -316,7 +318,7 @@
       <span class="drag-hint">Drag 3D Space</span>
     </div>
 
-    <h1 class="title">My Song 2</h1>
+    <h1 class="title" id="songTitle">My Song 2</h1>
     <div class="status-pill">
       <span class="status-dot"></span>
       <span id="statusText">Ready to Play</span>
@@ -364,6 +366,7 @@
   <script>
     const audio = document.getElementById('bgm');
     const card = document.getElementById('card');
+    const songTitle = document.getElementById('songTitle');
     const playBtn = document.getElementById('playBtn');
     const playIcon = document.getElementById('playIcon');
     const pauseIcon = document.getElementById('pauseIcon');
@@ -375,7 +378,7 @@
     const statusText = document.getElementById('statusText');
 
     // ==========================================
-    // 1. Web Audio API (音声解析)
+    // 1. Web Audio API (低音・中音・高音の周波数解析)
     // ==========================================
     let audioCtx, analyser, source, dataArray;
     let isAudioInit = false;
@@ -394,13 +397,15 @@
     }
 
     // ==========================================
-    // 2. Three.js + カスタムGLSL陰影シェーダー
+    // 2. Three.js + 液体ドメインワーピング＆ぼかしシェーダー
     // ==========================================
     let scene, camera, renderer, shadowShaderMaterial;
     let centerGroup, coreSphere, vinylDisc, eqBars = [];
     let isDragging = false;
     let prevMouse = { x: 0, y: 0 };
     let targetRotation = { x: 0.35, y: 0 };
+    let pointerTilt = { x: 0, y: 0 };
+    let liquidPhase = 0;
 
     function init3DScene() {
       const canvas = document.getElementById('scene3d');
@@ -412,7 +417,7 @@
 
       scene = new THREE.Scene();
 
-      // --- 背景の深い影と光のGLSLカスタムシェーダー ---
+      // --- 音に連動する液体シェーダー（Domain Warping + 放射状ブラー） ---
       const vertexShader = `
         varying vec2 vUv;
         void main() {
@@ -424,11 +429,12 @@
       const fragmentShader = `
         uniform float uTime;
         uniform float uBass;
+        uniform float uMid;
+        uniform float uHigh;
         uniform vec2 uResolution;
         uniform vec2 uMouse;
         varying vec2 vUv;
 
-        // 滑らかなノイズ関数で影と光のうねりを生成
         float hash(vec2 p) {
           return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
         }
@@ -456,35 +462,61 @@
           return v;
         }
 
-        void main() {
-          vec2 st = (gl_FragCoord.xy - 0.5 * uResolution.xy) / min(uResolution.x, uResolution.y);
-          vec2 mouseOffset = (uMouse - 0.5) * 0.4;
+        // 音に合わせて粘性と波紋が変化する液体パターン計算
+        vec3 renderLiquid(vec2 st, vec2 mouseOffset, float t) {
+          // 低音で画面全体が微細に揺れる歪み
+          vec2 shake = vec2(sin(t * 28.0), cos(t * 24.0)) * (uBass * 0.035);
+          vec2 p = st + shake;
 
-          float t = uTime * 0.28;
-          vec2 q = vec2(fbm(st * 2.2 + t), fbm(st * 2.2 + vec2(5.2, 1.3) - t * 0.8));
-          vec2 r = vec2(
-            fbm(st * 2.5 + 3.5 * q + vec2(1.7, 9.2) + 0.15 * uTime + mouseOffset),
-            fbm(st * 2.5 + 3.5 * q + vec2(8.3, 2.8) - 0.12 * uTime)
+          // ドメインワーピング（液体が混ざり合う2段階の座標歪み）
+          vec2 q = vec2(
+            fbm(p * (2.1 + uBass * 0.6) + t),
+            fbm(p * (2.1 + uBass * 0.6) + vec2(5.2, 1.3) - t * 0.85)
           );
 
-          float f = fbm(st * 2.0 + r * (1.8 + uBass * 0.9));
+          vec2 r = vec2(
+            fbm(p * 2.4 + (3.8 + uMid * 2.5) * q + vec2(1.7, 9.2) + 0.18 * t + mouseOffset),
+            fbm(p * 2.4 + (3.8 + uMid * 2.5) * q + vec2(8.3, 2.8) - 0.15 * t)
+          );
 
-          // 深い漆黒の影ベースに、輪郭だけネオンの陰影が浮かび上がる
-          vec3 deepShadow = vec3(0.01, 0.015, 0.03);
-          vec3 midShadow  = vec3(0.06, 0.08, 0.18);
-          vec3 rimIndigo  = vec3(0.32, 0.30, 0.85);
-          vec3 rimMagenta = vec3(0.88, 0.22, 0.55);
+          float f = fbm(p * 2.0 + r * (2.0 + uBass * 1.8));
 
-          float shadowMask = smoothstep(0.25, 0.85, f);
-          float edgeGlow = smoothstep(0.45, 0.52, f) - smoothstep(0.52, 0.68, f);
+          // 深い漆黒の影の液体と、ネオンの艶・リムライト
+          vec3 deepShadow = vec3(0.01, 0.012, 0.025);
+          vec3 midLiquid  = vec3(0.05, 0.08, 0.20);
+          vec3 rimIndigo  = vec3(0.35, 0.32, 0.92);
+          vec3 rimMagenta = vec3(0.95, 0.22, 0.58);
+          vec3 rimCyan    = vec3(0.15, 0.82, 0.95);
 
-          vec3 color = mix(deepShadow, midShadow, shadowMask * 0.6);
+          float shadowMask = smoothstep(0.2, 0.88, f);
+          // 液体の境界が音の高音・中音で鋭く光る
+          float blurWidth = 0.16 + uBass * 0.12;
+          float edgeGlow = smoothstep(0.46 - blurWidth * 0.5, 0.52, f) - smoothstep(0.52, 0.58 + blurWidth, f);
+
+          vec3 color = mix(deepShadow, midLiquid, shadowMask * (0.65 + uMid * 0.4));
           vec3 glowColor = mix(rimIndigo, rimMagenta, r.x);
-          color += glowColor * edgeGlow * (0.65 + uBass * 1.4);
+          glowColor = mix(glowColor, rimCyan, uHigh * r.y * 0.8);
 
-          // 周辺減光（ビネットの深い影）
+          color += glowColor * edgeGlow * (0.75 + uBass * 2.2 + uHigh * 0.9);
+          return color;
+        }
+
+        void main() {
+          vec2 st = (gl_FragCoord.xy - 0.5 * uResolution.xy) / min(uResolution.x, uResolution.y);
+          vec2 mouseOffset = (uMouse - 0.5) * 0.45;
+
+          // 低音の衝撃に合わせて放射状ブラー（ぼかし残像）を合成
+          vec3 color = renderLiquid(st, mouseOffset, uTime);
+          if (uBass > 0.05) {
+            float blurAmount = uBass * 0.045;
+            vec3 blur1 = renderLiquid(st * (1.0 - blurAmount), mouseOffset, uTime);
+            vec3 blur2 = renderLiquid(st * (1.0 - blurAmount * 2.0), mouseOffset, uTime);
+            color = color * 0.5 + blur1 * 0.3 + blur2 * 0.2;
+          }
+
+          // 周辺減光（深い影のビネット）
           float dist = length(st);
-          color *= smoothstep(1.35, 0.25, dist);
+          color *= smoothstep(1.4, 0.22, dist);
 
           gl_FragColor = vec4(color, 1.0);
         }
@@ -494,6 +526,8 @@
         uniforms: {
           uTime: { value: 0 },
           uBass: { value: 0 },
+          uMid: { value: 0 },
+          uHigh: { value: 0 },
           uResolution: { value: new THREE.Vector2(window.innerWidth, window.innerHeight) },
           uMouse: { value: new THREE.Vector2(0.5, 0.5) }
         },
@@ -528,7 +562,6 @@
 
       // --- 中央の3Dオーディオオブジェクト群 ---
       centerGroup = new THREE.Group();
-      // カード上部のウィンドウ位置に合わせて少し上へ配置
       centerGroup.position.set(0, 1.08, 0);
       scene.add(centerGroup);
 
@@ -613,7 +646,6 @@
     }
 
     function onPointerMove(clientX, clientY) {
-      // シェーダーの光源位置更新
       if (shadowShaderMaterial) {
         shadowShaderMaterial.uniforms.uMouse.value.set(
           clientX / window.innerWidth,
@@ -621,12 +653,10 @@
         );
       }
 
-      // カードの微細な3Dチルト
-      const xAxis = (window.innerWidth / 2 - clientX) / 35;
-      const yAxis = (window.innerHeight / 2 - clientY) / 35;
-      card.style.transform = `rotateY(${-xAxis}deg) rotateX(${yAxis}deg)`;
+      // マウス位置による傾き目標値を保存（アニメーションループ内で振動と合成）
+      pointerTilt.x = (window.innerWidth / 2 - clientX) / 35;
+      pointerTilt.y = (window.innerHeight / 2 - clientY) / 35;
 
-      // ドラッグ中は3Dレコードの角度を自由操作
       if (isDragging) {
         const deltaX = clientX - prevMouse.x;
         const deltaY = clientY - prevMouse.y;
@@ -665,36 +695,79 @@
     });
 
     // ==========================================
-    // 4. メインアニメーションループ
+    // 4. メインアニメーションループ（全体振動＋動的ぼかし連動）
     // ==========================================
     const clock = new THREE.Clock();
+    let smoothBass = 0, smoothMid = 0, smoothHigh = 0;
 
     function animate() {
       requestAnimationFrame(animate);
+      const delta = clock.getDelta();
       const elapsedTime = clock.getElapsedTime();
 
-      let bassNorm = 0;
+      let rawBass = 0, rawMid = 0, rawHigh = 0;
       if (analyser && !audio.paused) {
         analyser.getByteFrequencyData(dataArray);
-        const bassAvg = (dataArray[1] + dataArray[2] + dataArray[3]) / 3;
-        bassNorm = bassAvg / 255;
+        // 低音・中音・高音それぞれの帯域エネルギーを抽出
+        rawBass = (dataArray[0] + dataArray[1] + dataArray[2] + dataArray[3]) / (4 * 255);
+        rawMid  = (dataArray[8] + dataArray[12] + dataArray[16] + dataArray[20]) / (4 * 255);
+        rawHigh = (dataArray[28] + dataArray[34] + dataArray[40] + dataArray[46]) / (4 * 255);
       }
 
-      // シェーダー時間と低音エネルギー更新
-      shadowShaderMaterial.uniforms.uTime.value = elapsedTime;
-      shadowShaderMaterial.uniforms.uBass.value += (bassNorm - shadowShaderMaterial.uniforms.uBass.value) * 0.15;
+      // アタックは速く、余韻は滑らかに減衰するエンベロープ処理
+      smoothBass += (rawBass - smoothBass) * (rawBass > smoothBass ? 0.45 : 0.14);
+      smoothMid  += (rawMid  - smoothMid)  * 0.22;
+      smoothHigh += (rawHigh - smoothHigh) * 0.25;
 
-      // 3Dグループの滑らかな角度追従＆浮遊
+      // 液体シェーダーの速度を音のエネルギーで加速（うねりが音に同期）
+      liquidPhase += delta * (0.28 + smoothBass * 1.65 + smoothMid * 0.6);
+
+      shadowShaderMaterial.uniforms.uTime.value = liquidPhase;
+      shadowShaderMaterial.uniforms.uBass.value = smoothBass;
+      shadowShaderMaterial.uniforms.uMid.value = smoothMid;
+      shadowShaderMaterial.uniforms.uHigh.value = smoothHigh;
+
+      // --- 1. プレイヤーカード全体の振動・拡大・すりガラスぼかし連動 ---
+      if (!audio.paused && smoothBass > 0.02) {
+        const shakeIntensity = Math.pow(smoothBass, 1.4) * 11;
+        const vibX = (Math.sin(elapsedTime * 58) + Math.cos(elapsedTime * 43)) * 0.5 * shakeIntensity;
+        const vibY = (Math.cos(elapsedTime * 64) + Math.sin(elapsedTime * 37)) * 0.5 * shakeIntensity;
+        const vibRot = Math.sin(elapsedTime * 49) * smoothBass * 1.6;
+        const beatScale = 1.0 + smoothBass * 0.048;
+
+        card.style.transform = `translate3d(${vibX.toFixed(2)}px, ${vibY.toFixed(2)}px, 0) scale(${beatScale.toFixed(4)}) rotateY(${(-pointerTilt.x + vibRot).toFixed(2)}deg) rotateX(${(pointerTilt.y - vibRot * 0.7).toFixed(2)}deg)`;
+
+        // 音の強弱でガラスのぼかし（backdrop-filter）と発光幅も呼吸する
+        const dynamicBlur = 18 + smoothBass * 22;
+        card.style.setProperty('--card-blur', `${dynamicBlur.toFixed(1)}px`);
+        card.style.setProperty('--glow-spread', `${(55 + smoothBass * 55).toFixed(0)}px`);
+
+        // タイトル文字もわずかに震えて脈動
+        songTitle.style.transform = `translate3d(${(vibX * 0.4).toFixed(2)}px, ${(vibY * 0.4).toFixed(2)}px, 0) scale(${(1 + smoothBass * 0.05).toFixed(3)})`;
+      } else {
+        card.style.transform = `translate3d(0, 0, 0) scale(1) rotateY(${-pointerTilt.x}deg) rotateX(${pointerTilt.y}deg)`;
+        card.style.setProperty('--card-blur', '22px');
+        songTitle.style.transform = 'none';
+      }
+
+      // --- 2. 3Dカメラ＆空間全体の振動・ズーム ---
+      const camShakeX = !audio.paused ? Math.sin(elapsedTime * 53) * smoothBass * 0.14 : 0;
+      const camShakeY = !audio.paused ? Math.cos(elapsedTime * 47) * smoothBass * 0.14 : 0;
+      const camZoomZ  = 5.2 - smoothBass * 0.45;
+      camera.position.set(camShakeX, 0.65 + camShakeY, camZoomZ);
+
+      // 3Dグループの滑らかな角度追従＆浮遊振動
       centerGroup.rotation.x += (targetRotation.x - centerGroup.rotation.x) * 0.08;
       centerGroup.rotation.y += (targetRotation.y - centerGroup.rotation.y) * 0.08;
-      centerGroup.position.y = 1.08 + Math.sin(elapsedTime * 1.8) * 0.04;
+      centerGroup.position.x = camShakeX * 0.5;
+      centerGroup.position.y = 1.08 + Math.sin(elapsedTime * 1.8) * 0.04 + camShakeY * 0.5;
 
       // 再生中はレコードとコアが回転・脈動
       if (!audio.paused) {
-        vinylDisc.rotation.y -= 0.025;
-        coreSphere.rotation.y += 0.03;
+        vinylDisc.rotation.y -= (0.022 + smoothBass * 0.03);
+        coreSphere.rotation.y += (0.03 + smoothMid * 0.05);
         coreSphere.rotation.z += 0.02;
-        const pulseScale = 1.0 + bassNorm * 0.35;
+        const pulseScale = 1.0 + smoothBass * 0.48;
         coreSphere.scale.set(pulseScale, pulseScale, pulseScale);
       } else {
         coreSphere.scale.lerp(new THREE.Vector3(1, 1, 1), 0.1);
@@ -703,8 +776,8 @@
       // 3Dイコライザーバーの高さ更新
       for (let i = 0; i < eqBars.length; i++) {
         const val = (dataArray && !audio.paused) ? dataArray[i % 40] / 255 : 0.05 + Math.sin(elapsedTime * 2 + i * 0.3) * 0.03;
-        const targetHeight = Math.max(0.08, val * 0.95);
-        eqBars[i].scale.y += (targetHeight - eqBars[i].scale.y) * 0.22;
+        const targetHeight = Math.max(0.08, val * 1.15);
+        eqBars[i].scale.y += (targetHeight - eqBars[i].scale.y) * 0.28;
       }
 
       renderer.render(scene, camera);
